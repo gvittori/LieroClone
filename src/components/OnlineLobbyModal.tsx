@@ -1,13 +1,17 @@
 import React, { useEffect, useState } from 'react';
-import type { CraterEvent, LobbyRoomInfo, ServerToClientMessage } from '../types.ts';
-import { Globe, Plus, Copy, Check, ArrowRight, RefreshCw, X, Users } from 'lucide-react';
+import type { LobbyRoomInfo } from '../types.ts';
+import { Globe, Plus, Copy, Check, ArrowRight, RefreshCw, X, Users, Wifi } from 'lucide-react';
+
+export type LobbyTransportMode = 'p2p' | 'server';
 
 interface OnlineLobbyModalProps {
-  ws: WebSocket | null;
-  connectionStatus: 'connecting' | 'connected' | 'disconnected';
+  transportMode: LobbyTransportMode;
+  onChangeTransportMode: (mode: LobbyTransportMode) => void;
+  wsStatus: 'connecting' | 'connected' | 'disconnected';
   rooms: LobbyRoomInfo[];
   joinedRoom: { code: string; playerId: 0 | 1; roomName: string; playerCount: number } | null;
   errorMsg: string | null;
+  isBusy: boolean;
   initialRoomCode?: string;
   onCreateRoom: (playerName: string, roomName: string) => void;
   onJoinRoom: (code: string, playerName: string) => void;
@@ -17,10 +21,13 @@ interface OnlineLobbyModalProps {
 }
 
 export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
-  connectionStatus,
+  transportMode,
+  onChangeTransportMode,
+  wsStatus,
   rooms,
   joinedRoom,
   errorMsg,
+  isBusy,
   initialRoomCode = '',
   onCreateRoom,
   onJoinRoom,
@@ -41,11 +48,14 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
 
   const handleCopyInvite = () => {
     if (!joinedRoom) return;
-    const url = `${window.location.origin}${window.location.pathname}?room=${joinedRoom.code}`;
+    const param = transportMode === 'p2p' ? 'peer' : 'room';
+    const url = `${window.location.origin}${window.location.pathname}?${param}=${joinedRoom.code}`;
     navigator.clipboard?.writeText(url).catch(() => {});
     setCopied(true);
     setTimeout(() => setCopied(false), 1800);
   };
+
+  const canAct = transportMode === 'p2p' ? !isBusy : wsStatus === 'connected';
 
   return (
     <div className="absolute inset-0 z-[60] flex items-center justify-center bg-gray-950/90 backdrop-blur-md p-4">
@@ -54,22 +64,30 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
           <div className="flex items-center gap-2.5">
             <Globe className="text-emerald-400" size={22} />
             <div>
-              <h2 className="text-xl font-extrabold leading-tight">Online Multiplayer Lobby</h2>
+              <h2 className="text-xl font-extrabold leading-tight">Online Multiplayer</h2>
               <div className="text-[11px] text-gray-400">
-                Status:{' '}
-                <span
-                  className={
-                    connectionStatus === 'connected'
-                      ? 'text-emerald-400 font-semibold'
-                      : 'text-amber-400 font-semibold'
-                  }
-                >
-                  {connectionStatus === 'connected'
-                    ? 'Connected to Game Server'
-                    : connectionStatus === 'connecting'
-                      ? 'Connecting...'
-                      : 'Disconnected'}
-                </span>
+                {transportMode === 'p2p' ? (
+                  <span className="text-emerald-400 font-semibold">
+                    Peer-to-Peer WebRTC (Works on GitHub Pages)
+                  </span>
+                ) : (
+                  <>
+                    Server Status:{' '}
+                    <span
+                      className={
+                        wsStatus === 'connected'
+                          ? 'text-emerald-400 font-semibold'
+                          : 'text-amber-400 font-semibold'
+                      }
+                    >
+                      {wsStatus === 'connected'
+                        ? 'Connected'
+                        : wsStatus === 'connecting'
+                          ? 'Connecting...'
+                          : 'Unavailable on Static Host'}
+                    </span>
+                  </>
+                )}
               </div>
             </div>
           </div>
@@ -81,15 +99,35 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
           </button>
         </div>
 
-        {errorMsg && (
-          <div className="mb-4 px-3.5 py-2.5 bg-rose-950/70 border border-rose-500/40 rounded-xl text-xs text-rose-200">
-            {errorMsg}
+        {/* Transport Mode Switcher */}
+        {!joinedRoom && (
+          <div className="flex gap-2 mb-4 bg-gray-950/80 p-1 rounded-xl border border-gray-800">
+            <button
+              onClick={() => onChangeTransportMode('p2p')}
+              className={`flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-bold transition cursor-pointer ${
+                transportMode === 'p2p'
+                  ? 'bg-emerald-600 text-white'
+                  : 'text-gray-400 hover:text-white'
+              }`}
+            >
+              <Wifi size={14} /> Peer-to-Peer (GitHub Pages)
+            </button>
+            <button
+              onClick={() => onChangeTransportMode('server')}
+              className={`flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-bold transition cursor-pointer ${
+                transportMode === 'server'
+                  ? 'bg-sky-600 text-white'
+                  : 'text-gray-400 hover:text-white'
+              }`}
+            >
+              <Users size={14} /> Dedicated Server Lobby
+            </button>
           </div>
         )}
 
-        {connectionStatus === 'disconnected' && !errorMsg && (
-          <div className="mb-4 px-3.5 py-2.5 bg-amber-950/60 border border-amber-500/40 rounded-xl text-xs text-amber-200">
-            No multiplayer WebSocket server detected on this host (GitHub Pages serves static files only). Local modes (vs AI, 2P Split-Screen, and Practice) work offline, or you can host <code className="font-mono">server.ts</code> on a Node host and set <code className="font-mono">VITE_WS_URL</code>.
+        {errorMsg && (
+          <div className="mb-4 px-3.5 py-2.5 bg-rose-950/70 border border-rose-500/40 rounded-xl text-xs text-rose-200">
+            {errorMsg}
           </div>
         )}
 
@@ -115,19 +153,18 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
             </div>
 
             <p className="text-xs text-gray-400 mb-6">
-              Your room is also listed in the live Server Browser below for anyone online to join. The match starts automatically once Player 2 joins!
+              Share the code or invite link with a friend. The match starts automatically as soon as they join!
             </p>
 
             <button
               onClick={onLeaveRoom}
               className="px-4 py-2 bg-gray-800 hover:bg-gray-700 rounded-xl text-xs font-bold text-gray-300 transition cursor-pointer"
             >
-              Leave Room
+              Cancel / Leave Room
             </button>
           </div>
         ) : (
           <div className="space-y-5">
-            {/* Player Name + Create / Code Join */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="bg-gray-950/70 border border-gray-800 rounded-xl p-4 space-y-3">
                 <div className="text-xs font-bold text-emerald-400 uppercase tracking-wide">
@@ -155,10 +192,10 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
                 </div>
                 <button
                   onClick={() => onCreateRoom(playerName, roomName)}
-                  disabled={connectionStatus !== 'connected'}
+                  disabled={!canAct}
                   className="w-full flex items-center justify-center gap-1.5 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 rounded-lg text-xs font-bold transition cursor-pointer"
                 >
-                  <Plus size={15} /> Create Public Room
+                  <Plus size={15} /> {isBusy ? 'Connecting...' : 'Create Room & Get Code'}
                 </button>
               </div>
 
@@ -181,62 +218,67 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
                 </div>
                 <button
                   onClick={() => onJoinRoom(joinCode, playerName)}
-                  disabled={connectionStatus !== 'connected' || joinCode.trim().length < 3}
+                  disabled={!canAct || joinCode.trim().length < 3}
                   className="w-full flex items-center justify-center gap-1.5 py-2 bg-sky-600 hover:bg-sky-500 disabled:opacity-40 rounded-lg text-xs font-bold transition cursor-pointer mt-3"
                 >
-                  Join Room <ArrowRight size={15} />
+                  {isBusy ? 'Connecting...' : 'Join Room'} <ArrowRight size={15} />
                 </button>
               </div>
             </div>
 
-            {/* Live Server Browser */}
-            <div className="bg-gray-950/70 border border-gray-800 rounded-xl p-4">
-              <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center gap-2 text-xs font-bold text-gray-200 uppercase tracking-wide">
-                  <Users size={14} className="text-amber-400" /> Live Open Games ({rooms.length})
+            {transportMode === 'server' && (
+              <div className="bg-gray-950/70 border border-gray-800 rounded-xl p-4">
+                <div className="flex items-center justify-between mb-3">
+                  <div className="flex items-center gap-2 text-xs font-bold text-gray-200 uppercase tracking-wide">
+                    <Users size={14} className="text-amber-400" /> Live Open Games ({rooms.length})
+                  </div>
+                  <button
+                    onClick={onRefreshRooms}
+                    className="flex items-center gap-1 px-2.5 py-1 bg-gray-800 hover:bg-gray-700 rounded-lg text-[11px] text-gray-300 transition cursor-pointer"
+                  >
+                    <RefreshCw size={12} /> Refresh
+                  </button>
                 </div>
-                <button
-                  onClick={onRefreshRooms}
-                  className="flex items-center gap-1 px-2.5 py-1 bg-gray-800 hover:bg-gray-700 rounded-lg text-[11px] text-gray-300 transition cursor-pointer"
-                >
-                  <RefreshCw size={12} /> Refresh
-                </button>
-              </div>
 
-              {rooms.length === 0 ? (
-                <div className="text-center py-6 text-xs text-gray-500">
-                  No open games right now — create a room above and share the code or link!
-                </div>
-              ) : (
-                <div className="space-y-2 max-h-44 overflow-y-auto pr-1">
-                  {rooms.map((r) => (
-                    <div
-                      key={r.code}
-                      className="flex items-center justify-between bg-gray-900 border border-gray-800 px-3.5 py-2.5 rounded-lg"
-                    >
-                      <div>
-                        <div className="text-xs font-bold text-white flex items-center gap-2">
-                          <span>{r.name}</span>
-                          <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-gray-800 text-amber-300">
-                            {r.code}
-                          </span>
-                        </div>
-                        <div className="text-[11px] text-gray-400">
-                          Host: {r.hostName} • Players: {r.playerCount}/{r.maxPlayers}
-                        </div>
-                      </div>
-                      <button
-                        onClick={() => onJoinRoom(r.code, playerName)}
-                        disabled={r.playerCount >= r.maxPlayers || r.status === 'playing'}
-                        className="px-3 py-1.5 bg-sky-600 hover:bg-sky-500 disabled:bg-gray-800 disabled:text-gray-500 rounded-lg text-xs font-bold transition cursor-pointer"
+                {wsStatus !== 'connected' ? (
+                  <div className="text-center py-4 text-xs text-amber-300">
+                    No WebSocket server detected on this host. Switch to <strong>Peer-to-Peer (GitHub Pages)</strong> above to play directly via Room Code!
+                  </div>
+                ) : rooms.length === 0 ? (
+                  <div className="text-center py-5 text-xs text-gray-500">
+                    No open games right now — create a room above!
+                  </div>
+                ) : (
+                  <div className="space-y-2 max-h-40 overflow-y-auto pr-1">
+                    {rooms.map((r) => (
+                      <div
+                        key={r.code}
+                        className="flex items-center justify-between bg-gray-900 border border-gray-800 px-3.5 py-2.5 rounded-lg"
                       >
-                        {r.status === 'playing' ? 'In Match' : r.playerCount >= r.maxPlayers ? 'Full' : 'Join'}
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+                        <div>
+                          <div className="text-xs font-bold text-white flex items-center gap-2">
+                            <span>{r.name}</span>
+                            <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-gray-800 text-amber-300">
+                              {r.code}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-gray-400">
+                            Host: {r.hostName} • Players: {r.playerCount}/{r.maxPlayers}
+                          </div>
+                        </div>
+                        <button
+                          onClick={() => onJoinRoom(r.code, playerName)}
+                          disabled={r.playerCount >= r.maxPlayers || r.status === 'playing'}
+                          className="px-3 py-1.5 bg-sky-600 hover:bg-sky-500 disabled:bg-gray-800 disabled:text-gray-500 rounded-lg text-xs font-bold transition cursor-pointer"
+                        >
+                          {r.status === 'playing' ? 'In Match' : r.playerCount >= r.maxPlayers ? 'Full' : 'Join'}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
       </div>

@@ -1,6 +1,7 @@
 import * as PIXI from 'pixi.js';
 import { TerrainEngine, MAP_WIDTH, MAP_HEIGHT } from '../terrain.ts';
 import { GameEngine, MAX_PARTICLES } from './GameEngine.ts';
+import type { MultiplayerTransport } from './P2PMultiplayer.ts';
 import { soundManager } from '../audio.ts';
 import type {
   AllKeybinds,
@@ -36,7 +37,7 @@ function createEmptyInput(): PlayerInput {
 }
 
 export interface OnlineSessionConfig {
-  ws: WebSocket;
+  transport: MultiplayerTransport;
   playerId: 0 | 1;
   seed: number;
   initialCraters: Array<{ cx: number; cy: number; radius: number }>;
@@ -84,7 +85,7 @@ export class GameScene {
 
   private onKeyDownBound: (e: KeyboardEvent) => void;
   private onKeyUpBound: (e: KeyboardEvent) => void;
-  private onWsMessageBound?: (ev: MessageEvent) => void;
+  private unsubscribeTransport?: () => void;
   private onStateUpdate?: (state: GameHUDState) => void;
   private hudSyncCounter: number = 0;
 
@@ -285,51 +286,45 @@ export class GameScene {
 
   private attachOnlineSocket() {
     if (!this.onlineConfig) return;
-    const { ws } = this.onlineConfig;
+    const { transport } = this.onlineConfig;
 
-    this.onWsMessageBound = (ev: MessageEvent) => {
+    this.unsubscribeTransport = transport.onMessage((msg: ServerToClientMessage) => {
       if (this.destroyed) return;
-      try {
-        const msg = JSON.parse(ev.data) as ServerToClientMessage;
-        if (msg.type === 'match:start') {
-          this.terrain.generateMap(msg.seed);
-          if (msg.craters.length > 0) {
-            this.terrain.applyCraters(msg.craters);
-          } else {
-            this.terrain.updateTexture(true);
-          }
-          this.initOnlineParticles();
-          this.onlineProjectiles = [];
-          this.onlineGameOver = false;
-          this.onlineWinnerId = null;
-          this.onlineMatchTicks = 0;
-        } else if (msg.type === 'match:state') {
-          this.onlineMatchTicks = msg.matchTicks;
-          this.onlineWorms = msg.worms;
-          this.onlineProjectiles = msg.projectiles;
-          this.onlineGameOver = msg.gameOver;
-          this.onlineWinnerId = msg.winnerId;
-
-          if (msg.craters.length > 0) {
-            this.terrain.applyCraters(msg.craters);
-          }
-          for (const s of msg.sounds) {
-            soundManager.playEvent(s);
-          }
-          for (const pb of msg.particles) {
-            this.spawnOnlineParticles(pb.x, pb.y, pb.color, pb.count);
-          }
+      if (msg.type === 'match:start') {
+        this.terrain.generateMap(msg.seed);
+        if (msg.craters.length > 0) {
+          this.terrain.applyCraters(msg.craters);
+        } else {
+          this.terrain.updateTexture(true);
         }
-      } catch {}
-    };
+        this.initOnlineParticles();
+        this.onlineProjectiles = [];
+        this.onlineGameOver = false;
+        this.onlineWinnerId = null;
+        this.onlineMatchTicks = 0;
+      } else if (msg.type === 'match:state') {
+        this.onlineMatchTicks = msg.matchTicks;
+        this.onlineWorms = msg.worms;
+        this.onlineProjectiles = msg.projectiles;
+        this.onlineGameOver = msg.gameOver;
+        this.onlineWinnerId = msg.winnerId;
 
-    ws.addEventListener('message', this.onWsMessageBound);
+        if (msg.craters.length > 0) {
+          this.terrain.applyCraters(msg.craters);
+        }
+        for (const s of msg.sounds) {
+          soundManager.playEvent(s);
+        }
+        for (const pb of msg.particles) {
+          this.spawnOnlineParticles(pb.x, pb.y, pb.color, pb.count);
+        }
+      }
+    });
   }
 
   private sendOnlineInputIfNeeded() {
     if (!this.onlineConfig) return;
-    const { ws } = this.onlineConfig;
-    if (ws.readyState !== WebSocket.OPEN) return;
+    const { transport } = this.onlineConfig;
 
     const sig = JSON.stringify(this.input1);
     const hasOneShot =
@@ -340,7 +335,7 @@ export class GameScene {
 
     if (sig !== this.lastOnlineInputSig || hasOneShot) {
       this.lastOnlineInputSig = sig;
-      ws.send(JSON.stringify({ type: 'match:input', input: this.input1 }));
+      transport.send({ type: 'match:input', input: this.input1 });
     }
     this.clearOneShotInputs();
   }
@@ -753,8 +748,8 @@ export class GameScene {
     this.destroyed = true;
     window.removeEventListener('keydown', this.onKeyDownBound);
     window.removeEventListener('keyup', this.onKeyUpBound);
-    if (this.onlineConfig && this.onWsMessageBound) {
-      this.onlineConfig.ws.removeEventListener('message', this.onWsMessageBound);
+    if (this.unsubscribeTransport) {
+      this.unsubscribeTransport();
     }
     if (this.app) {
       this.app.destroy(true, { children: true });
