@@ -87,6 +87,12 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
           </div>
         )}
 
+        {connectionStatus === 'disconnected' && !errorMsg && (
+          <div className="mb-4 px-3.5 py-2.5 bg-amber-950/60 border border-amber-500/40 rounded-xl text-xs text-amber-200">
+            No multiplayer WebSocket server detected on this host (GitHub Pages serves static files only). Local modes (vs AI, 2P Split-Screen, and Practice) work offline, or you can host <code className="font-mono">server.ts</code> on a Node host and set <code className="font-mono">VITE_WS_URL</code>.
+          </div>
+        )}
+
         {joinedRoom ? (
           <div className="bg-gray-950/80 border border-gray-800 rounded-2xl p-6 text-center">
             <div className="text-xs uppercase tracking-wider text-emerald-400 font-bold mb-1">

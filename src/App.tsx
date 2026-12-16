@@ -67,7 +67,9 @@ export default function App() {
     if (wsRef.current && wsRef.current.readyState <= WebSocket.OPEN) return;
 
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${proto}//${window.location.host}/ws`;
+    const wsUrl =
+      (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_WS_URL ||
+      `${proto}//${window.location.host}/ws`;
     setWsStatus('connecting');
     const ws = new WebSocket(wsUrl);
     wsRef.current = ws;
