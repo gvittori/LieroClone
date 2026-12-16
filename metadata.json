@@ -1,0 +1,6 @@
+{
+  "name": "Liero Arena X - PixiJS 2D Artillery Platformer",
+  "description": "High-performance Liero-style 2D artillery platformer with GPU-backed destructible terrain, split-screen viewports, 60Hz fixed-timestep physics, Ninja Rope, and procedural weapons.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
